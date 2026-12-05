@@ -180,5 +180,9 @@ VICTORY_PLACED_COPIED=
 # Keep individual GPU-written mips through deferred uploads.
 VICTORY_KEEP_GPU_WRITTEN=
 
+# What a texture slot shows until its new texture is uploaded (2: any old one of the same dimension; 0: none).
+# choices: 0|1|2|checked
+VICTORY_KEEP_SHOWN=
+
 # No sound.
 MUTE=
