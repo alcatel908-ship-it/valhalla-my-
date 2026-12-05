@@ -188,5 +188,9 @@ VICTORY_KEEP_SHOWN=
 # choices: start|old|overlap|0
 VICTORY_STALE_TEXTURES=
 
+# 0: a bake draw (make-up, tattoos, prints) does not wait for GPU work in flight first.
+# choices: 0
+VICTORY_BAKE_SETTLE=
+
 # No sound.
 MUTE=
