@@ -232,5 +232,13 @@ VICTORY_TEXTURE_FIRST_UPLOAD_MB=
 # choices: 0|256|512
 VICTORY_FACE_HEADROOM_MB=
 
+# 0: on a full card new textures wait (gray) instead of being made from their small levels.
+# choices: 0
+VICTORY_SMALL_WHEN_FULL=
+
+# KiB a small copy made for want of room may take (256).
+# choices: 64|256|1024
+VICTORY_SMALL_COPY_KB=
+
 # No sound.
 MUTE=
