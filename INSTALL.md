@@ -56,6 +56,7 @@ To put it elsewhere, set `VALHALLA_HOME=/some/path` for every command below.
 ```sh
 valhalla/build.sh drivers    # patched RADV (Mesa 26.3.1) + vkd3d-proton, a few minutes
 valhalla/build.sh            # victory.exe, about a minute
+valhalla/build.sh larp       # optional: larp.exe, the second runtime, about a minute
 ```
 
 The patched driver is used for this game only, through `VK_DRIVER_FILES`. Your system's Mesa is not touched.
@@ -71,10 +72,13 @@ Make these folders and put the files in them:
 ├── d3dcompiler_47.dll       Microsoft's (64-bit). From a Windows SDK, or see how xmem's setup.sh gets it
 ├── dxil.dll                 Microsoft DirectXShaderCompiler release archive, bin/x64/dxil.dll
 │                            https://github.com/microsoft/DirectXShaderCompiler/releases
+├── SDL3.dll                 only for larp with a controller: SDL 3.4 release archive SDL3-*-win32-x64.zip
+│                            https://github.com/libsdl-org/SDL/releases
 ├── fidelityfx/              for AMD FSR and frame generation
 │   ├── amd_fidelityfx_upscaler_dx12.dll
-│   └── amd_fidelityfx_framegeneration_dx12.dll
-│                            AMD FidelityFX SDK, Kits/FidelityFX/signedbin/
+│   ├── amd_fidelityfx_framegeneration_dx12.dll
+│   └── amd_fidelityfx_loader_dx12.dll      only for larp
+│                            AMD FidelityFX SDK v2.4.0, Kits/FidelityFX/signedbin/
 │                            https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
 └── fsr4/                    for FSR 4 (copy them from a Proton install, e.g. Proton Experimental from Steam)
     ├── amdxc64.dll          <Proton>/files/lib/wine/x86_64-windows/amdxc64.dll
@@ -115,6 +119,16 @@ XOUT=2560x1440 FSR=1 VICTORY_BVH_BUILDER=1 VICTORY_HW_RT=1 valhalla/play.sh  # o
 Ray tracing is experimental: textures can be wrong or missing with it. Hardware ray tracing needs about 15 GB
 of video memory.
 
+**larp** (if you built it): in the launcher choose "larp" under Runtime on the Play page, or
+
+```sh
+XOUT=2560x1440 UPSCALER=fsr MODE=quality FG=2x valhalla/play-larp.sh
+```
+
+Its first start makes its own Wine prefix, copies your saves to `../valhalla-xmem-home/larp/saves` and holds the
+title in its start menu until every pipeline is built (minutes; later starts about 40 s). F10 opens larp's picture
+menu, F9 its performance panel. Its log is `../valhalla-xmem-home/logs/larp.log`.
+
 **Controls:** a controller works (DualSense/DualShock through SDL). Mouse and keyboard work as on a PC: click
 into the window to capture the mouse, Esc or P frees it. F3 shows or hides the stats panel.
 
@@ -129,6 +143,8 @@ into the window to capture the mouse, Esc or P frees it. F3 shows or hides the s
 | crash in the first minutes | the title's own code; start again |
 | a very long first start | the pipelines are built once; later starts are quick |
 | stays in the loading screen | happens in about 2 starts in 10; start again |
+| larp: "no SDL3.dll" in its log, no controller | put `SDL3.dll` into `dlls/` |
+| larp: stays in the start menu for long | it builds every pipeline first (its log counts them); wait |
 
 The log of the last run is in `../valhalla-xmem-home/logs/play.log`.
 

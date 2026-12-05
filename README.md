@@ -7,11 +7,25 @@ memory straight into the GPU, as the console shares one memory between CPU and G
 and forth every frame. On top of that it adds the launcher, the mouse handling and the frame generation of the
 Valhalla fork, FSR 4 under plain Wine, fixes for flickering, and memory settings for 16 GB cards.
 
+It also carries **larp**, a second runtime you can choose in the launcher: another VIctory fork that knows the
+title's own functions, builds the card's own ray-tracing structures and is faster with ray tracing on. See
+[larp, the second runtime](#larp-the-second-runtime).
+
 **No game files are in this repository, and none will be.** Bring your own dump of a title you own. See
 [docs/asset-policy.md](docs/asset-policy.md).
 
 ## What's new (December 2026)
 
+- **larp, a second runtime:** in the launcher, Play page, "Runtime". Ray tracing is always on and costs little:
+  1440p with FSR 4 Quality about 27 ms a frame (37 fps). See [larp, the second runtime](#larp-the-second-runtime).
+- **Texture fixes** ported from [Darner](https://github.com/tyr0nsur/Darner): fewer black, missing and flickering
+  textures (distant walls, faces, shirts, videos), make-up and tattoos baked from settled memory, new textures
+  made from their small mip levels when the card is full instead of waiting grey, and Darner's BCPack decoder.
+  Every fix has a `VICTORY_*` switch to turn it off (the commit messages name them).
+- **Video memory on 16 GB cards:** when new textures find no room, cold title pages make room for them, and the
+  room kept for render targets follows their real size. The stats panel's VRAM line turns red only when textures
+  find no room (a full card is the cache's normal state). The launcher shows how much video memory other
+  programs hold before you start.
 - **Ray tracing works now.** With ray tracing on, the structures are built in place, so the card tests the
   nodes with its own instruction: about 35 instead of about 112 ms a frame at 1440p. Ray tracing can still
   show texture faults; it is experimental.
@@ -21,8 +35,8 @@ Valhalla fork, FSR 4 under plain Wine, fixes for flickering, and memory settings
   paging integration, and much more.
 - **Flickering fixed:** objects and walls no longer go black for a frame.
 - **Confetti and black sand fixed** (as upstream PRs #47 and #45).
-- **Memory settings for 16 GB cards:** pages the card reads move up to it again, about 1 ms faster a frame
-  than upstream's settings, which suit 24 GB cards.
+- **Memory settings for 16 GB cards:** upstream's settings suit 24 GB cards; here the card does not pull title
+  pages up by itself (`VICTORY_CARD_PULL`, `VICTORY_READ_DOWN` off), and the page mover no longer stops the title.
 - **Launcher:** "Render quality" for FSR and the title's own upscaler, "Interface size" for a smaller HUD,
   "Hardware ray tracing", "F4 frame capture".
 - The profiler (`VICTORY_PROFILE`) and the stack dumps (`VICTORY_STACKS`) no longer crash under Wine.
@@ -48,6 +62,38 @@ Valhalla fork, FSR 4 under plain Wine, fixes for flickering, and memory settings
 - **Diagnostics:** frame times one per line (`VICTORY_FRAME_TIMES`), F4 frame capture (`VICTORY_CAPTURE`), a
   "long frame" log line for every frame of 50 ms or more (upstream PR #258).
 - Scripts that keep everything outside the source tree: `valhalla/play.sh` and `valhalla/build.sh`.
+
+## larp, the second runtime
+
+[larp](larp/README.md) is a VIctory fork (GPL-3.0-or-later; its author is unknown to us) that goes at the same
+problem as xmem from another side. The console has one memory for CPU and GPU, a PC two, so a runtime must know
+what the title wrote and get it to the card. larp hooks the title's own functions (for one build of the title)
+and so knows exactly when the title has finished writing a buffer: it copies just that, with no write watch, no
+comparing and nothing copied back. It replaces the title's streaming pager with plain memory (no page mapping,
+which is slow under Wine), places textures in heaps that are there already (AMD's D3D12 Memory Allocator), and
+answers the title's ray-tracing builder with the card's own ray-tracing structures (DXR). Before the title may
+leave its start menu, larp builds every pipeline it has seen, so there is no shader stutter in play.
+
+This repository has larp's source in `larp/` with four changes: it starts at output sizes other than 4K (the
+title's back-buffer pool check, as xmem patches it), `LARP_PORTABLE_VIEWS` (the view heap of the size larp's
+replacement shaders were made for; on AMD the lighting went black without it), mouse look and PC keys from
+Valhalla-xmem (`LARP_KBM_PC`), and warnings when a memory call of the title fails.
+
+**Not in this repository:** larp's replacement shaders. They are made from the title's own shaders, so they
+cannot be published here (docs/asset-policy.md). Without them larp runs the translation of every program, and
+the picture is right. A folder of them in `VALHALLA_HOME/larp/shader-replace` is used when it is there.
+
+Use it: `valhalla/build.sh larp`, put `amd_fidelityfx_loader_dx12.dll` and `SDL3.dll` with the other DLLs
+(below), then choose "larp" as the runtime in the launcher, or `valhalla/play-larp.sh`. It has its own prefix
+and its own copy of your saves (`VALHALLA_HOME/larp/saves`, copied from `data/saves` at its first start).
+In the game, F10 opens larp's picture menu and F9 its performance panel.
+
+**Measured** on the PC below (Ryzen 5 7500F, RX 9070 XT), 2560x1440 with FSR 4 Quality, Series X, ray tracing
+on, a walk through the open world, release build: **about 27 ms a frame (about 37 fps)**; the 99th percentile of
+the gaps between frames about 33 ms; about 14 GB of RAM and 12 GB of video memory. Without the replacement shaders
+it is the same (26.8 ms in a run from this repository's scripts). Valhalla-xmem on the same walk takes about 27 ms
+without and 33 to 35 ms with ray tracing. With frame generation (`FG=2x`) the real frame stays about the same and
+about twice as many frames are shown. No crash in 7 runs of 7 to 10 minutes.
 
 ## Measured
 
@@ -85,6 +131,9 @@ through the same area, without ray tracing.
 - **16 GB of video memory** or more. Hardware ray tracing needs about 15 GB of it.
 - To build: Rust (the toolchain in `rust-toolchain.toml`), [cargo-xwin](https://github.com/rust-cross/cargo-xwin),
   clang/lld, and for the drivers git, meson, ninja, python-mako, glslang and mingw-w64.
+- larp does not use the patched driver: it runs on the system's RADV (tested: Mesa 26.3.1) with the
+  vkd3d-proton of `valhalla/build.sh drivers`. It was tested with resizable BAR on only. Its toolchain is in
+  `larp/rust-toolchain.toml`.
 
 ## Setup
 
@@ -96,6 +145,7 @@ Everything that is built, downloaded or derived goes to `VALHALLA_HOME`. The def
 ```sh
 valhalla/build.sh drivers   # patched RADV + vkd3d-proton (a few minutes)
 valhalla/build.sh           # victory.exe (diagnostics profile)
+valhalla/build.sh larp      # larp.exe, the second runtime (optional, about a minute)
 echo /path/to/your/dump > ../valhalla-xmem-home/game-dir.txt
 # put the third-party DLLs into ../valhalla-xmem-home/dlls/ (see below)
 valhalla/play.sh shaders    # translate the shaders ahead (once)
@@ -122,6 +172,8 @@ into `VALHALLA_HOME/dlls/`:
 | `fidelityfx/amd_fidelityfx_upscaler_dx12.dll`, `fidelityfx/amd_fidelityfx_framegeneration_dx12.dll` | AMD [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | FSR, frame generation |
 | `fsr4/amdxc64.dll` | a Proton install, `files/lib/wine/x86_64-windows/` | FSR 4 |
 | `fsr4/amdxcffx64.dll` | a Proton install, `contrib/` | FSR 4 |
+| `fidelityfx/amd_fidelityfx_loader_dx12.dll` | AMD FidelityFX SDK (the same folder) | larp with FSR |
+| `SDL3.dll` | [SDL](https://github.com/libsdl-org/SDL/releases) 3.4, `SDL3-*-win32-x64.zip` | larp with a controller |
 
 ## Settings
 
@@ -143,6 +195,19 @@ into `VALHALLA_HOME/dlls/`:
 
 F1 opens upstream's in-game menu.
 
+`valhalla/play-larp.sh` reads these. What is set here wins over larp's own menu (F10); the menu keeps the rest.
+
+| Variable | Effect |
+|---|---|
+| `XOUT=2560x1440` | output size: 3840x2160, 2560x1440, 1920x1080, 1664x936 or 1280x720 |
+| `UPSCALER=fsr` | AMD FSR 4 (`UPSCALER=off`: the title's own upscaler at 2/3) |
+| `MODE=quality` | FSR's share: quality, balanced, performance, ultra or a number from 0.33 to 1 |
+| `FG=2x` | AMD frame generation (with `UPSCALER=fsr`; `FG=off`) |
+| `LARP_PERF_OVERLAY=1` | the performance panel from the start (F9 shows and hides it) |
+| `LARP_FRAME_RATE=60` | the title's frame rate: 30, 40 or 60 |
+| `LARP_MOUSE_SENS=1.0` | mouse sensitivity; `LARP_MOUSE_INVERT_Y=1`; `LARP_KBM_PC=0` turns mouse look off |
+| `CONSOLE=series-s` | Series S profile |
+
 ## Known issues
 
 - **Ray tracing is experimental:** it works and is fast enough to play, but textures can be wrong or missing
@@ -157,6 +222,10 @@ F1 opens upstream's in-game menu.
   translation of them (`VICTORY_NATIVE_GRAPHICS`, `VICTORY_NATIVE_COMPUTE`) is not ready: with it, faces break.
 - The title can crash, rarely, in its own code; start it again.
 - Frame generation costs about 11 ms of each real frame at 1440p.
+- **larp** works only with the one build of the title its hooks were written for; with another it warns and may
+  not start. On its first start (and after a driver update) it holds the title in its start menu until every
+  pipeline is built: from a few minutes to much longer; later starts about 40 s. It plays its own copy of the
+  saves. Its replacement shaders are not included (see above).
 
 ## Licence and credits
 
@@ -173,6 +242,10 @@ GPL-3.0-or-later, see [LICENSE](LICENSE). The source of every change is in this 
 - Texture fixes and the BCPack decoder from [Darner](https://github.com/tyr0nsur/Darner) (`150de10`). The decoder's
   BC2 constants and its lane scheduling come from Xbox2Windows and Microsoft's silicon-rans (MIT): see
   [docs/bcpack.md](docs/bcpack.md) and [docs/bcpack-third-party.md](docs/bcpack-third-party.md).
+- [larp](larp/README.md): a VIctory fork by an author unknown to us (GPL-3.0-or-later), from its source package
+  (its commit 57b0877 with uncommitted changes, December 2026); its own credits are in larp/README.md. It
+  contains AMD's [D3D12 Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator) and
+  NVIDIA's Image Scaling shader, both MIT (their notices are beside them).
 - Ported changes name their origin in the commit messages.
 
 **Third-party data:** `crates/victory-formats/src/bcpack-tables.bin` holds the constant tables of the BCPack
