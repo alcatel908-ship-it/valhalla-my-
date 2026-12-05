@@ -2219,11 +2219,38 @@ pub(crate) fn targets_room_kept() -> u64 {
     };
     GREW[0].store(last, Relaxed);
     GREW[1].store(since, Relaxed);
-    if settle > 0 && targets >= most / 2 && now.saturating_sub(since) >= settle {
+    // (Valhalla-xmem) Once the targets settled, a later growth of theirs
+    // (a new effect's targets, tens of MB) keeps `LATER` free for 20 s, not
+    // the whole reserve again: 3,072 MB less the targets came back with
+    // every 64 MiB they grew, 1.2 GB at 1080p, and the queue found no room
+    // for the next 20 to 30 s (in run v-d3 nearly all its 694 times, from
+    // 104 s and 248 s on, each time just after the targets grew 85 and
+    // 38 MB). Below half the reserve's size (a world loads anew) the whole
+    // reserve is kept again.
+    const LATER: u64 = 256 << 20;
+    static SETTLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let settled = settle > 0 && targets >= most / 2 && now.saturating_sub(since) >= settle;
+    if targets < most / 2 {
+        SETTLED.store(false, Relaxed);
+    } else if settled && later_room_small() {
+        SETTLED.store(true, Relaxed);
+    }
+    if settled {
         0
+    } else if SETTLED.load(Relaxed) {
+        LATER.min(most.saturating_sub(targets))
     } else {
         most.saturating_sub(targets)
     }
+}
+
+/// Whether render targets that grow after they settled keep only 256 MB of
+/// room free, not the whole reserve again ([`targets_room_kept`];
+/// `VICTORY_TARGETS_LATER=0`: the whole reserve, as before).
+#[cfg(windows)]
+fn later_room_small() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_TARGETS_LATER").is_none_or(|v| v != "0"))
 }
 
 /// [`room`] as it was at most a tenth of a second ago, for a question
