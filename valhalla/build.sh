@@ -4,6 +4,7 @@
 #                                (needs git, meson, ninja, python-mako, glslang, mingw-w64; a few minutes)
 #   valhalla/build.sh            victory.exe, diagnostics profile (scripted keys, frame generation) -> bin/
 #   valhalla/build.sh release    release profile with scripted keys (no frame generation)
+#   valhalla/build.sh larp       larp, the second runtime (larp/, release profile) -> larp/bin/larp.exe
 # victory.exe is built for Windows with cargo-xwin (`cargo install cargo-xwin`; it fetches the
 # Windows SDK on first use). Build output goes to VALHALLA_HOME/build, not into the source tree.
 set -euo pipefail
@@ -49,6 +50,18 @@ if [ "${1:-diag}" = drivers ]; then
   x86_64-w64-mingw32-strip -o "$H/drivers/vkd3d/d3d12.dll" "$D/vkd3d/build/libs/d3d12/d3d12.dll"
   x86_64-w64-mingw32-strip -o "$H/drivers/vkd3d/d3d12core.dll" "$D/vkd3d/build/libs/d3d12core/d3d12core.dll"
   echo "drivers built in $H/drivers"
+  exit
+fi
+
+if [ "${1:-diag}" = larp ]; then
+  # larp is a workspace of its own with its own toolchain (larp/rust-toolchain.toml). Only its release profile:
+  # under Wine its diagnostics profile is about 2.5 times slower.
+  export CARGO_TARGET_DIR="${LARP_TARGET_DIR:-$H/build/larp-target}"
+  cd "$REPO/larp"
+  cargo xwin build --locked --release -p larp --target x86_64-pc-windows-msvc
+  mkdir -p "$H/larp/bin"
+  cp "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/larp.exe" "$H/larp/bin/larp.exe"
+  echo "$H/larp/bin/larp.exe built"
   exit
 fi
 
