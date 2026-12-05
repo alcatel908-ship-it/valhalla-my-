@@ -248,6 +248,26 @@ def wine_version() -> str | None:
         return "?"
 
 
+# Other programs (desktop, browser, Discord, video) may hold this much of the card's memory before the game
+# starts without costing it much; above it the game's texture room shrinks (04.12.: 2.3 GB held by others,
+# the card's budget 13.95 instead of 14.8 GB, and the textures found no room 1,359 times in their first 25 s).
+VRAM_OTHERS_OK_GB = 1.6
+
+
+def vram_in_use() -> tuple[float, float] | None:
+    """(in use, all) GB of the card's own memory now, by every program (sysfs, the largest card)."""
+    best = None
+    for dev in Path("/sys/class/drm").glob("card[0-9]*/device"):
+        try:
+            total = int((dev / "mem_info_vram_total").read_text())
+            used = int((dev / "mem_info_vram_used").read_text())
+        except (OSError, ValueError):
+            continue
+        if best is None or total > best[1]:
+            best = (used / 2**30, total / 2**30)
+    return best
+
+
 def system_info(game_dir: Path | None = None) -> list[tuple[str, str, bool]]:
     """(what, found, all right) for the system check."""
     rows = []
@@ -280,6 +300,15 @@ def system_info(game_dir: Path | None = None) -> list[tuple[str, str, bool]]:
         except (OSError, subprocess.SubprocessError):
             pass
     rows.append(("Graphics card", gpu, gpu != "?"))
+    vram = vram_in_use()
+    if vram is not None:
+        used, total = vram
+        if game_pids():
+            rows.append(("Video memory", f"{used:.1f} of {total:.1f} GB in use (the game runs)", True))
+        else:
+            many = used > VRAM_OTHERS_OK_GB
+            rows.append(("Video memory", f"{used:.1f} of {total:.1f} GB held by other programs"
+                         + (" - close browsers, Discord and videos for more texture room" if many else ""), not many))
     wine = wine_version()
     rows.append(("Wine", wine or "missing (system Wine 11.23 or newer)", wine is not None))
     driver = (BASE / "drivers" / "mesa" / "lib" / "libvulkan_radeon.so").exists()
