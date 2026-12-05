@@ -216,5 +216,13 @@ VICTORY_TEXTURE_AUDIT_FRAMES=
 # choices: 0
 VICTORY_READ_LOCK=
 
+# 0: the textures a bake reads are refreshed as any other (not exactly).
+# choices: 0
+VICTORY_BAKE_EXACT=
+
+# 0: an exact refresh always waits while the title moves pages.
+# choices: 0
+VICTORY_EXACT_NO_WAIT=
+
 # No sound.
 MUTE=
