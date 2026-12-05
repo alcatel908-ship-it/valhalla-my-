@@ -224,5 +224,13 @@ VICTORY_BAKE_EXACT=
 # choices: 0
 VICTORY_EXACT_NO_WAIT=
 
+# MB past the texture line for first uploads of slots that show nothing yet (128; 0: off).
+# choices: 0|128|256
+VICTORY_TEXTURE_FIRST_UPLOAD_MB=
+
+# MB under the texture line the ordinary queue leaves for those first uploads (256).
+# choices: 0|256|512
+VICTORY_FACE_HEADROOM_MB=
+
 # No sound.
 MUTE=
