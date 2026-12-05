@@ -174,7 +174,7 @@ VICTORY_SKIP_INTRO=
 # 0: open the game without preparing pipelines first (made at first use).
 VICTORY_WARM=
 
-# Share GPU-written mips with compatible placed views.
+# Share GPU-written mips with compatible placed views (on; 0: off).
 VICTORY_PLACED_COPIED=
 
 # Keep individual GPU-written mips through deferred uploads.
