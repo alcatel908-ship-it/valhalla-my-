@@ -948,9 +948,15 @@ def run_window() -> int:
                      "SERIES S" if s.console == "series-s" else "SERIES X", s.frame_cap.upper()]
             for c, text in zip(self.chip_labels, chips):
                 c.setText(text)
-            bad = [what for what, _, ok in system_info() if not ok]
-            self.checks_line.setText("Everything Valhalla needs is in place." if not bad
-                                     else "Missing: " + ", ".join(bad) + "  (see System)")
+            rows = system_info()
+            bad = [what for what, _, ok in rows if not ok and what != "Video memory"]
+            # Other programs' video memory is a hint, not something missing.
+            crowded = [found for what, found, ok in rows if not ok and what == "Video memory"]
+            line = ("Everything Valhalla needs is in place." if not bad
+                    else "Missing: " + ", ".join(bad) + "  (see System)")
+            if crowded:
+                line += "  Video memory: " + crowded[0].split(" - ")[0] + "."
+            self.checks_line.setText(line)
             for w in self.toggles():
                 w.update()
 
