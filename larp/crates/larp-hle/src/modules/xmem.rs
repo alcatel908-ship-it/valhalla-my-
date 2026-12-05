@@ -160,6 +160,17 @@ pub extern "system" fn XMemVirtualAlloc(
             "XMemVirtualAlloc: placed by the host"
         );
     }
+    if at.is_null() {
+        // (larp-linux) The title asserts on a failed reservation; say which and why.
+        tracing::warn!(
+            base = format_args!("{base:p}"),
+            size,
+            kind = format_args!("{kind:#x}"),
+            flags = format_args!("{flags:#x}"),
+            error = %std::io::Error::last_os_error(),
+            "XMemVirtualAlloc: refused by the host"
+        );
+    }
     if !at.is_null() {
         larp_gpu::regions::reserved(at as usize, size, asked_kind, flags, asked_protect, !base.is_null());
     }
@@ -801,6 +812,13 @@ pub extern "system" fn XMemMapPhysicalPages(
             larp_gpu::title_memory_view_short(why, 1);
         }
         if !map_joined(&mut physical, base + i * PAGE, run * PAGE, first) {
+            // (larp-linux) The title asserts on a failed mapping; say which and why.
+            tracing::warn!(
+                at = format_args!("{:#x}", base + i * PAGE),
+                pages = run,
+                error = %std::io::Error::last_os_error(),
+                "XMemMapPhysicalPages: the view could not be mapped"
+            );
             return std::ptr::null_mut();
         }
         i += run;
