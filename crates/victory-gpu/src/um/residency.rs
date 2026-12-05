@@ -856,10 +856,17 @@ fn moves() -> bool {
 }
 
 /// Whether pages the card was shown and the title never touched go up as
-/// well, after the warm ones (`VICTORY_PAGES_SEEN=0` turns it off). On by
-/// default here: on an RX 9070 XT (16 GB) without it 800 MB fewer of the
-/// title's pages stayed on the card and the card took 2 ms longer a frame
-/// (measured). Upstream keeps it off:
+/// well, after the warm ones (`VICTORY_PAGES_SEEN=1` turns it on). Off by
+/// default again (A3 of the Darner texture fixes, 2026-12-04): with them on
+/// the card stood at its texture line far more often (ray tracing on:
+/// `no_room_passes` 6,646-7,008 against 1,349-1,399 off, textures made
+/// again 17-27k against 8-10k, the 16 GB card's use peaking at 15.2 GB
+/// against 14.7, a texture away from the card back after 9.9-18.9 s on
+/// average against 7.1-7.7, a figure that varies much from run to run), for
+/// 0.2 ms a frame (median 38.7 against 38.9 ms; without ray
+/// tracing no difference measured: 33.7 and 32.6 ms off). An earlier
+/// measurement on the RX 9070 XT had 800 MB more title pages on the card and
+/// 2 ms less a frame with them on. Upstream keeps it off:
 /// "shown" takes in whole stretches from what the card reads by address to
 /// the end of its span (`lazy::want_onward`, up to 1 GiB), far more than the
 /// card reads. Run play-1201 (RX 7900 XTX) took 46,000 of them up, 2.9 GB at
@@ -869,7 +876,7 @@ fn moves() -> bool {
 /// where measured: 41.1 to 41.4 fps (RX 9070).
 fn seen_moves() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_PAGES_SEEN").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PAGES_SEEN").is_some_and(|v| v == "1"))
 }
 
 pub(super) fn line() -> Option<String> {

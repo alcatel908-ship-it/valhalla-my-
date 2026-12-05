@@ -71,8 +71,8 @@ VICTORY_POOL_MOVE=
 # copies; unset, by copies only where the CPU reads it under 1000 MB/s.
 VICTORY_CARD_PULL=
 
-# 0: pages the card was only shown, never read hot, stay where they are
-# (on here: they keep about 800 MB more on a 16 GB card, 2 ms less GPU time).
+# 1: pages the card was only shown, never read hot, are moved to the card too
+# (off by default: on, the card ran out of room for textures far more often, 2026-12-04).
 VICTORY_PAGES_SEEN=
 
 # 1: our own reads of title memory on the card take its pages down.
