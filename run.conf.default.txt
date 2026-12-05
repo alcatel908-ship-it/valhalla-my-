@@ -184,5 +184,9 @@ VICTORY_KEEP_GPU_WRITTEN=
 # choices: 0|1|2|checked
 VICTORY_KEEP_SHOWN=
 
+# When a written texture view makes older ones stale (start: Darner's rule; old: the rule before; 0: never).
+# choices: start|old|overlap|0
+VICTORY_STALE_TEXTURES=
+
 # No sound.
 MUTE=
