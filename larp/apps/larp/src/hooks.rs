@@ -4,6 +4,30 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Takes the `int3` out of the back buffers' pool check in the image at
+/// `base` (`larp_game::hooks::Hooks::back_buffer_pool_check`), so the title
+/// starts at an output size other than 3840x2160: `jbe +1` over the `int3`
+/// becomes `jmp +1`. At 3840x2160 the check passes anyway and nothing
+/// changes. Call before the title runs.
+pub fn back_buffer_pool(blake3_hex: &str, base: usize) {
+    let Some(rva) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.back_buffer_pool_check) else {
+        tracing::warn!("hook: none for this build (back buffer pool check): an output size other than 3840x2160 stops the title");
+        return;
+    };
+    // cmp rax, 1FFFFFh; jbe +1; int3 -> cmp rax, 1FFFFFh; jmp +1; int3
+    const OLD: [u8; 9] = [0x48, 0x3D, 0xFF, 0xFF, 0x1F, 0x00, 0x76, 0x01, 0xCC];
+    let mut new = OLD;
+    new[6] = 0xEB;
+    // SAFETY: the table is for this exact image (its hash), mapped at
+    // `base`, no title code runs yet, and the bytes are compared first.
+    match unsafe { larp_loader::patch(base + rva, &OLD, &new) } {
+        Ok(()) => tracing::debug!("hook: back buffer pool check at title+{rva:#x} jumped over (any output size)"),
+        Err(e) => tracing::warn!(
+            "hook: back buffer pool check at title+{rva:#x} not patched: {e}; an output size other than 3840x2160 stops the title"
+        ),
+    }
+}
+
 /// Patches the title's constant buffer uploads in the image at `base` to
 /// allocate on 256 bytes of the transient pool, if it is a build we have
 /// them for (`larp_game::hooks::Hooks::constant_alignments`): a table's

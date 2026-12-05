@@ -1177,11 +1177,22 @@ pub struct Hooks {
     /// earlier is followed by a new one. With 100h the constants lie on
     /// 256 bytes, which a constant buffer view on the PC must.
     pub constant_alignments: &'static [usize],
+    /// Offset in the image of the back buffers' pool check: after the back
+    /// buffers are made in their pool (64 MB on Series X, sized for
+    /// 3840x2160), `cmp rax, 1FFFFFh; jbe +1; int3`, an assertion that less
+    /// than 2 MB of the pool is left over. At any other output size
+    /// (`resolution`, `LARP_RESOLUTION`) more is left and the title stops
+    /// there in its first frame. Becomes `jmp +1` (`apps/larp` `hooks.rs`
+    /// `back_buffer_pool`); the pool stays as large. Found by VIctory-xmem
+    /// (lobomfz/VIctory-xmem, `victory-loader` `resolution.rs`, `POOL_CHECK`;
+    /// run res-1 there stopped here at 1920x1080).
+    pub back_buffer_pool_check: Option<usize>,
 }
 
 const HOOKS: &[Hooks] = &[Hooks {
     blake3: "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93",
     constant_alignments: &[0x4D9_F530, 0x4EE_CCD0, 0x3_78DD, 0x4_C11D, 0x248_D6ED, 0x248_D79D],
+    back_buffer_pool_check: Some(0x247_AF25),
     pieces: Some(Pieces {
         create: Function {
             rva: 0x006_DC20,
