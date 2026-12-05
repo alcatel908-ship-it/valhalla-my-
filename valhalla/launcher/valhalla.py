@@ -913,7 +913,7 @@ def run_window() -> int:
                 w.setEnabled(fsr)
             self.hw_ray_tracing.setEnabled(self.ray_tracing.isChecked())
             self.ambient_label.setText(f"{self.ambient.value() / 100:.2f}")
-            up = f"FSR {'4' if s.fsr4 else '3.1'} {s.fsr_quality}" if s.upscaler == "fsr" else f"GAME UPSCALER {s.fsr_quality}"
+            up = f"FSR 4 {s.fsr_quality}" if s.upscaler == "fsr" else f"GAME UPSCALER {s.fsr_quality}"
             chips = [s.resolution, up.upper(),
                      "FRAME GENERATION" if s.upscaler == "fsr" and s.frame_generation else "NO FRAME GENERATION",
                      "SERIES S" if s.console == "series-s" else "SERIES X", s.frame_cap.upper()]
@@ -1000,7 +1000,7 @@ def run_window() -> int:
             else:
                 s = self.s
                 parts = [s.resolution,
-                         (f"FSR {'4' if s.fsr4 else '3.1'} {s.fsr_quality}" if s.upscaler == "fsr" else f"Game upscaler {s.fsr_quality}"),
+                         (f"FSR 4 {s.fsr_quality}" if s.upscaler == "fsr" else f"Game upscaler {s.fsr_quality}"),
                          ("Frame generation" if s.upscaler == "fsr" and s.frame_generation else None),
                          ("Series S" if s.console == "series-s" else "Series X"), s.frame_cap]
                 self.status.setText("Ready")
