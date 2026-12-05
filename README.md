@@ -170,6 +170,9 @@ GPL-3.0-or-later, see [LICENSE](LICENSE). The source of every change is in this 
 - The Valhalla fork by Slaktarn: launcher, mouse look and frame generation, ported here.
 - The forks xmem credits: avatarmanz, fxceless, DexNom, Belobug, FQY55kai, myokex, triippywhale, trustno1-coder,
   PastiiJay, Geckomacabre, cxy0072019-sketch, and others.
+- Texture fixes and the BCPack decoder from [Darner](https://github.com/tyr0nsur/Darner) (`150de10`). The decoder's
+  BC2 constants and its lane scheduling come from Xbox2Windows and Microsoft's silicon-rans (MIT): see
+  [docs/bcpack.md](docs/bcpack.md) and [docs/bcpack-third-party.md](docs/bcpack-third-party.md).
 - Ported changes name their origin in the commit messages.
 
 **Third-party data:** `crates/victory-formats/src/bcpack-tables.bin` holds the constant tables of the BCPack
