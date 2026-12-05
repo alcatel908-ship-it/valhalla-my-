@@ -204,5 +204,9 @@ VICTORY_TEXTURE_AWAY_MS=
 # choices: 0
 VICTORY_NEUTRAL_ALL_KINDS=
 
+# 0: a texture changed unseen (videos) is checked only at the audit, not every frame for a while.
+# choices: 0
+VICTORY_TEXTURE_HOT=
+
 # No sound.
 MUTE=
