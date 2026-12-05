@@ -2198,12 +2198,23 @@ pub(crate) fn room_for_first_upload(memory: Option<[u64; 4]>, reserve: u64) -> b
 #[cfg(windows)]
 pub(crate) fn targets_room_kept() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-    let most = 3221225472;
     let settle = 20000;
     // Every host texture's bytes less those of the copies the title fills.
     let targets = HOST_TEXTURES[1]
         .load(Relaxed)
         .saturating_sub(KINDS[1].load(Relaxed));
+    // (Valhalla-xmem) Once the world's targets are there (1 GiB or more of
+    // them), the reserve counts on a third more than the most they came to,
+    // not on 3 GB: the 3 GB were measured at 1440p (2.3 GB at the world's
+    // first frame, 2.8 to 3.1 GB two minutes on). At 1080p they came to
+    // 1.53 GB at the first frame and 1.89 GB at the end (run v-d3), and the
+    // other 1.2 to 1.5 GB kept from the textures cost them the room at the
+    // world's start: with a 13.95 GB budget the queue found no room
+    // 830-970 times in its first 30 s (runs v-h0, v-j3), with 14.8 GB never.
+    // Below 1 GiB (before the world) the 3 GB hold, as before.
+    static PEAK: AtomicU64 = AtomicU64::new(0);
+    let peak = PEAK.fetch_max(targets, Relaxed).max(targets);
+    let most = targets_most(peak, scaled_targets_room());
     // Once render targets have settled (no >= 64 MiB growth for `settle` ms),
     // return the unused reserve back to the texture budget (Vertex / HotScarlett).
     static GREW: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
@@ -2242,6 +2253,29 @@ pub(crate) fn targets_room_kept() -> u64 {
     } else {
         most.saturating_sub(targets)
     }
+}
+
+/// The room [`targets_room_kept`] keeps for render targets at most: 3 GiB.
+const TARGETS_MOST: u64 = 3 << 30;
+
+/// The size the render targets are counted to come to, by the most they
+/// came to so far (`peak`): 3 GiB before the world's are made, then a third
+/// more than `peak` if `scaled`, 3 GiB at most.
+fn targets_most(peak: u64, scaled: bool) -> u64 {
+    if scaled && peak >= 1 << 30 {
+        TARGETS_MOST.min(peak + peak / 3)
+    } else {
+        TARGETS_MOST
+    }
+}
+
+/// Whether the room kept for render targets, once the world's are made,
+/// follows what they came to ([`targets_room_kept`];
+/// `VICTORY_TARGETS_SCALED=0`: 3 GB whatever the resolution, as before).
+#[cfg(windows)]
+fn scaled_targets_room() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_TARGETS_SCALED").is_none_or(|v| v != "0"))
 }
 
 /// Whether render targets that grow after they settled keep only 256 MB of
@@ -6042,6 +6076,18 @@ float4 lit() : SV_Target { return 1.0; }
         // The resource keeps the heap alive.
         assert_eq!(slot::<Release>(heap, 0x10)(heap), 1);
         assert_eq!(slot::<Release>(placed, 0x10)(placed), 0);
+    }
+
+    #[test]
+    fn the_targets_room_follows_the_targets_made_once_the_world_is_there() {
+        const MB: u64 = 1 << 20;
+        // Before the world: 3 GiB, scaled or not.
+        assert_eq!(targets_most(536 * MB, true), 3 << 30);
+        // 1080p (run v-d3): 1,526 MB at the world's first frame.
+        assert_eq!(targets_most(1526 * MB, true), 2034 * MB + MB / 3 * 2);
+        assert_eq!(targets_most(1526 * MB, false), 3 << 30);
+        // 1440p (runs 193-198): 2.3 GB at the first frame, 3 GiB at most.
+        assert_eq!(targets_most(2355 * MB, true), 3 << 30);
     }
 
     #[test]
