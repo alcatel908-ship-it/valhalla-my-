@@ -5934,7 +5934,9 @@ mod tests {
         assert_eq!(view(1, 4, 0.0), (0, 2, 0.0));
     }
 
-    /// 2D textures and arrays have a neutral stand-in, others a null view.
+    /// 2D textures and arrays have a neutral stand-in; with
+    /// `VICTORY_NEUTRAL_ALL_KINDS` (on by default) 1D, 3D and cube ones too;
+    /// multisampled ones a null view.
     #[test]
     fn a_texture_not_there_yet_has_a_neutral_stand_in() {
         let Some(host) = host() else { return };
@@ -5953,8 +5955,11 @@ mod tests {
                 |dimension| View::Shader(0, Some([98, dimension, 5768, 0, 0, 1, 0, 1, 0, 0]));
             assert!(neutral_for(&view(4), at).is_some());
             assert!(neutral_for(&view(5), at).is_some());
-            assert!(neutral_for(&view(9), at).is_none());
-            assert!(neutral_for(&view(8), at).is_none());
+            let all = neutral_all_kinds();
+            for dimension in [2, 3, 8, 9, 10] {
+                assert_eq!(neutral_for(&view(dimension), at).is_some(), all, "dimension {dimension}");
+            }
+            assert!(neutral_for(&view(6), at).is_none());
             assert!(host.device.GetDeviceRemovedReason().is_ok());
         }
     }
