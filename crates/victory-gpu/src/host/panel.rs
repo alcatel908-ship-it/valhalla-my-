@@ -2316,6 +2316,8 @@ mod tests {
             })
             .collect();
         Snapshot {
+            fg: false,
+            shown_fps: 0.0,
             fps: if stress { 9.4 } else { 7.8 },
             ms: if stress { 106.7 } else { 128.4 },
             low_1pct_fps: if stress { 4.1 } else { 8.3 },
