@@ -24,9 +24,12 @@ use super::xasync::{E_INVALIDARG, E_NOTIMPL};
 use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleExport, HleModule};
 
+mod mouse;
 mod script;
 mod sdl;
 mod stats;
+
+pub(crate) use mouse::cursor_locked;
 
 /// The documented errors.
 pub const DEVICE_DISCONNECTED: HRESULT = 0x838A_0001_u32 as i32;
@@ -85,6 +88,39 @@ const FALLBACK_BUTTONS: [(u8, u32); 14] = [
     (b'E', RIGHT_SHOULDER),
     (b'F', LEFT_STICK),
     (b'H', RIGHT_STICK),
+];
+
+/// The stand-in gamepad with PC controls (`LARP_KBM_PC=1`, [`mouse`]):
+/// W/A/S/D the left stick, the mouse (or I/J/K/L) the right one, the left
+/// and right mouse buttons the triggers. From VIctory-xmem (lobomfz, commit
+/// 2773fdf), as Valhalla-xmem plays it.
+const PC_BUTTONS: [(u8, u32); 26] = [
+    (0x1B, MENU),           // Esc (also frees the mouse)
+    (b'P', MENU),           // pause, map
+    (b'V', VIEW),           // camera view
+    (0xA0, A),              // left Shift: sprint
+    (0xA1, A),              // right Shift: sprint
+    (0x0D, A),              // Enter: confirm (menus)
+    (0x20, X),              // Space: jump, climb
+    (b'X', X),
+    (b'R', B),              // reload, melee
+    (0x08, B),              // Backspace: back (menus)
+    (b'F', Y),              // enter or leave a vehicle
+    (0x09, LEFT_SHOULDER),  // Tab: weapon wheel (LB)
+    (b'Q', RIGHT_SHOULDER), // cover, handbrake (RB)
+    (0xA2, LEFT_STICK),     // left Ctrl: crouch, horn (L3)
+    (0xA3, LEFT_STICK),     // right Ctrl
+    (b'C', RIGHT_STICK),    // look behind (R3)
+    (0x14, RIGHT_STICK),    // Caps Lock (R3)
+    (b'H', RIGHT_STICK),    // (R3)
+    (b'E', RIGHT),          // interact, talk (d-pad right)
+    (0x27, RIGHT),          // right arrow
+    (0x26, UP),             // up arrow: phone (d-pad up)
+    (b'M', UP),             // phone, menu (d-pad up)
+    (0x28, DOWN),           // down arrow: minimap, character wheel
+    (b'Z', DOWN),           // (d-pad down)
+    (0x25, LEFT),           // left arrow (d-pad left)
+    (b'G', LEFT),           // throw (d-pad left)
 ];
 
 /// A gamepad reading: triggers 0 to 1, sticks -1 to 1 (up positive).
@@ -204,17 +240,35 @@ fn fallback(keys: &[KeyState]) -> PadState {
             0.0
         }
     };
+    let pc = mouse::pc_kbm();
+    let table: &[(u8, u32)] = if pc { &PC_BUTTONS } else { &FALLBACK_BUTTONS };
     PadState {
-        buttons: FALLBACK_BUTTONS
+        buttons: table
             .iter()
             .filter(|(vk, _)| on(*vk) != 0.0)
             .fold(0, |all, (_, bit)| all | bit),
-        left_trigger: on(b'Z'),
-        right_trigger: on(b'C'),
+        // With PC controls the mouse buttons are the triggers.
+        left_trigger: if pc { 0.0 } else { on(b'Z') },
+        right_trigger: if pc { 0.0 } else { on(b'C') },
         left_x: on(b'D') - on(b'A'),
         left_y: on(b'W') - on(b'S'),
         right_x: on(b'L') - on(b'J'),
         right_y: on(b'I') - on(b'K'),
+    }
+}
+
+/// Two pads as one: the buttons of both, of each axis and trigger the one
+/// pushed further (the keyboard's stand-in and the mouse's).
+fn merged(a: PadState, b: PadState) -> PadState {
+    let further = |x: f32, y: f32| if y.abs() > x.abs() { y } else { x };
+    PadState {
+        buttons: a.buttons | b.buttons,
+        left_trigger: further(a.left_trigger, b.left_trigger),
+        right_trigger: further(a.right_trigger, b.right_trigger),
+        left_x: further(a.left_x, b.left_x),
+        left_y: further(a.left_y, b.left_y),
+        right_x: further(a.right_x, b.right_x),
+        right_y: further(a.right_y, b.right_y),
     }
 }
 
@@ -275,7 +329,7 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
 /// The settings menu's share of a poll (`crate::settings`): the actions
 /// held on the host's pads and keyboard. While the menu takes the input
 /// the title gets pads at rest and no keys.
-fn menu_input(pads: [Option<PadState>; PADS], keys: Vec<KeyState>) -> ([Option<PadState>; PADS], Vec<KeyState>) {
+fn menu_input(pads: [Option<PadState>; PADS], keys: Vec<KeyState>) -> ([Option<PadState>; PADS], Vec<KeyState>, bool) {
     use crate::settings as menu;
     // Virtual keys: F10, the arrows, Enter, Escape, Tab, Page Up, Page Down.
     const KEYS: [(u8, u32); 10] = [
@@ -315,9 +369,9 @@ fn menu_input(pads: [Option<PadState>; PADS], keys: Vec<KeyState>) -> ([Option<P
     }
     let anything = !keys.is_empty() || pads.iter().flatten().any(PadState::pressed);
     if menu::input(held, anything) {
-        (pads.map(|p| p.map(|_| PadState::default())), Vec::new())
+        (pads.map(|p| p.map(|_| PadState::default())), Vec::new(), true)
     } else {
-        (pads, keys)
+        (pads, keys, false)
     }
 }
 
@@ -325,11 +379,12 @@ fn menu_input(pads: [Option<PadState>; PADS], keys: Vec<KeyState>) -> ([Option<P
 /// rest and no keys (`larp_gpu::pipeline::holding_input`): it stands at
 /// its menu, and its world starts with a press made after the last
 /// pipeline. The layer's own menu and keys are served before this.
-fn held_at_menu((pads, keys): ([Option<PadState>; PADS], Vec<KeyState>)) -> ([Option<PadState>; PADS], Vec<KeyState>) {
+/// The third value, in and out: the title gets no input from this poll.
+fn held_at_menu((pads, keys, quiet): ([Option<PadState>; PADS], Vec<KeyState>, bool)) -> ([Option<PadState>; PADS], Vec<KeyState>, bool) {
     if larp_gpu::pipeline::holding_input() {
-        (pads.map(|p| p.map(|_| PadState::default())), Vec::new())
+        (pads.map(|p| p.map(|_| PadState::default())), Vec::new(), true)
     } else {
-        (pads, keys)
+        (pads, keys, quiet)
     }
 }
 
@@ -529,6 +584,8 @@ pub struct Hub {
     /// Apart from the state: XInput can be slow, and the title reads
     /// readings every frame.
     source: Mutex<Box<dyn Source>>,
+    /// The mouse's share of the stand-in pad (`LARP_KBM_PC=1`).
+    mouse: Mutex<mouse::Mouse>,
     /// Sets motor speeds on the host; taken by the rumble thread alone.
     rumbler: Mutex<Rumbler>,
     /// The motor levels the title asked for last on each pad and the rumble
@@ -552,6 +609,25 @@ unsafe impl Sync for Hub {}
 
 static START: LazyLock<Instant> = LazyLock::new(Instant::now);
 
+/// Set when the title begins a frame: the poll thread polls at once.
+static WAKE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+fn wake_poll() {
+    let (woken, wake) = &WAKE;
+    *lock(woken) = true;
+    wake.notify_one();
+}
+
+/// Waits for the next poll: [`POLL`], or less when woken.
+fn wait_for_poll() {
+    let (woken, wake) = &WAKE;
+    let mut now = lock(woken);
+    if !*now {
+        now = wake.wait_timeout(now, POLL).unwrap_or_else(PoisonError::into_inner).0;
+    }
+    *now = false;
+}
+
 /// Microseconds, the clock of every timestamp we hand out.
 fn now() -> u64 {
     START.elapsed().as_micros() as u64
@@ -568,6 +644,7 @@ impl Hub {
             rumbler: Mutex::new(source.rumbler()),
             rumble: [const { AtomicU64::new(0) }; PADS],
             source: Mutex::new(source),
+            mouse: Mutex::new(mouse::Mouse::default()),
             state: Mutex::new(State {
                 slots: Default::default(),
                 callbacks: Vec::new(),
@@ -591,12 +668,18 @@ impl Hub {
         let hub = Hub::new(source);
         larp_gpu::on_every_report(stats::report);
         larp_gpu::queue::on_present(stats::presented);
+        // With the mouse: polled right when the title begins a frame too,
+        // so the mouse's turn for it (`mouse::MouseLook`) is there when it
+        // reads.
+        if mouse::pc_kbm() {
+            larp_gpu::frame::on_begun(wake_poll);
+        }
         hub.poll();
         std::thread::spawn(move || {
             larp_tracy::thread_name("gameinput: poll");
             super::placement::title_thread();
             loop {
-                std::thread::sleep(POLL);
+                wait_for_poll();
                 hub.poll();
             }
         });
@@ -640,8 +723,9 @@ impl Hub {
         };
         #[cfg(feature = "diagnostics")]
         let keys = record_keys(keys);
-        let (pads, keys) = held_at_menu(menu_input(pads, perf_key(keys)));
-        let events = self.state().poll(&self.devices, pads, keys);
+        let (pads, keys, quiet) = held_at_menu(menu_input(pads, perf_key(keys)));
+        let mouse = lock(&self.mouse).pad(mouse::pc_kbm(), quiet);
+        let events = self.state().poll(&self.devices, pads, keys, mouse);
         stats::polled();
         self.deliver(events);
     }
@@ -687,13 +771,19 @@ impl State {
         devices: &[Device; DEVICES],
         pads: [Option<PadState>; PADS],
         keys: Vec<KeyState>,
+        mouse: PadState,
     ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
         let any_pad = pads.iter().any(Option::is_some);
         // Until a host pad has pressed something: with a pad in the user's
-        // hands the keyboard is a keyboard.
-        let typed = if HOST_PAD_USED.load(Ordering::Relaxed) { PadState::default() } else { fallback(&keys) };
+        // hands the keyboard is a keyboard. With PC controls the keyboard
+        // and the mouse go on pressing (the user switches between them).
+        let typed = if HOST_PAD_USED.load(Ordering::Relaxed) && !mouse::pc_kbm() {
+            PadState::default()
+        } else {
+            merged(fallback(&keys), mouse)
+        };
         for (slot, pad) in pads.into_iter().enumerate() {
             // The keyboard also presses every connected pad: hosts list
             // pads that press nothing (a keyboard's analog-joystick

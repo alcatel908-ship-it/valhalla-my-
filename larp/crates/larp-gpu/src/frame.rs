@@ -34,6 +34,15 @@ struct Clock {
 
 static CLOCK: Mutex<Option<Clock>> = Mutex::new(None);
 static FRAME: AtomicU64 = AtomicU64::new(0);
+/// Called on the title's thread each time it begins a frame ([`on_begun`]).
+static ON_BEGUN: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// `hook` runs each time the title begins a frame, on its thread: keep it
+/// short (the input poll's wake-up, so the mouse's turn for the frame is
+/// made before the title reads its pad).
+pub fn on_begun(hook: fn()) {
+    let _ = ON_BEGUN.set(hook);
+}
 
 fn clock() -> std::sync::MutexGuard<'static, Option<Clock>> {
     CLOCK.lock().unwrap_or_else(|e| e.into_inner())
@@ -171,6 +180,9 @@ pub(crate) extern "system" fn wait(
     if origin && (hr == S_OK || flags & TOKEN_ON_TIMEOUT != 0) {
         // Tokens count frames (consecutive), not ticks.
         let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Some(hook) = ON_BEGUN.get() {
+            hook();
+        }
         // The title's frame as it begins one: the origin event's new token.
         larp_tracy::frame_mark_named!("title frame (origin event)");
         crate::host::tick();
