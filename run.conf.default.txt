@@ -228,7 +228,7 @@ VICTORY_EXACT_NO_WAIT=
 # choices: 0|128|256
 VICTORY_TEXTURE_FIRST_UPLOAD_MB=
 
-# MB under the texture line the ordinary queue leaves for those first uploads (256).
+# MB under the texture line the ordinary queue leaves for those first uploads (0; Darner 256).
 # choices: 0|256|512
 VICTORY_FACE_HEADROOM_MB=
 
