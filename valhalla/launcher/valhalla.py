@@ -3,7 +3,9 @@
 
 Settings before the game starts, a system check, shader preparation, and
 Play / Stop. It starts the game through valhalla/play.sh with the settings as
-its environment (system Wine, the folder's own RADV and prefix).
+its environment (system Wine, the folder's own RADV and prefix), or, with the
+runtime "larp" chosen, through valhalla/play-larp.sh (larp, a VIctory fork in
+larp/: ray tracing on, its own prefix, save copy and F10 menu).
 Not offered under xmem (yet): safe/low memory mode, pipeline wait, F4 capture, hardware log.
 
     python3 valhalla/launcher/valhalla.py            the window
@@ -41,6 +43,16 @@ GAME_EXE_NAME = os.environ.get("GAME_EXE", "game.exe")
 FIDELITYFX = BASE / "dlls" / "fidelityfx"
 CAPTURES = DATA_ROOT / "captures"
 SHADER_CACHE = CACHE_DIR / "shaders"
+# larp: a second runtime (its source in larp/; built into VALHALLA_HOME/larp with its own prefix and save copy).
+LARP = BASE / "larp"
+LARP_LAUNCH = REPO / "valhalla" / "play-larp.sh"
+LARP_EXE = LARP / "bin" / "larp.exe"
+LARP_LOG = BASE / "logs" / "larp.log"
+LARP_SRC = REPO / "larp"
+# Runtime, name shown.
+RUNTIMES = [("xmem", "Valhalla-xmem"), ("larp", "larp")]
+# The output sizes larp's title offers (others: the nearest of these).
+LARP_RESOLUTIONS = ["1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"]
 
 
 def inside_repo(p: Path) -> bool:
@@ -89,6 +101,7 @@ FRAME_CAPS = [("30 fps", "33.333"), ("60 fps", "16.667"), ("120 fps", "8.333"), 
 
 @dataclass
 class Settings:
+    runtime: str = "xmem"  # "xmem": Valhalla-xmem (play.sh); "larp": larp (play-larp.sh)
     preset: str = "High"
     resolution: str = "2560x1440"
     upscaler: str = "fsr"  # "fsr": AMD FSR 4 on the PC; "game": the title's own
@@ -169,8 +182,50 @@ def windows_path(p: Path) -> str:
     return "Z:" + str(p).replace("/", "\\")
 
 
+def larp_resolution(r: str) -> str:
+    """An output size larp's title offers: `r`, or the one nearest in width."""
+    if r in LARP_RESOLUTIONS:
+        return r
+    try:
+        width = int(r.split("x")[0])
+    except ValueError:
+        return "2560x1440"
+    return min(LARP_RESOLUTIONS, key=lambda x: abs(int(x.split("x")[0]) - width))
+
+
+def larp_env(s: Settings) -> dict[str, str]:
+    """The settings as play-larp.sh's environment. No SAVES: larp plays its own copy of the saves
+    (VALHALLA_HOME/larp/saves, copied from data/saves at its first start). What the launcher sets wins over
+    larp's F10 menu (settings.ini); the menu keeps everything else. Ray tracing is always on in larp."""
+    env: dict[str, str] = {
+        "LOG": str(LARP_LOG),
+        "GAME": str(s.game_path()),
+        "XOUT": larp_resolution(s.resolution),
+        # larp's title takes 30, 40 or 60.
+        "LARP_FRAME_RATE": "30" if s.frame_cap == "30 fps" else "60",
+        # larp's performance panel (F9 shows and hides it).
+        "LARP_PERF_OVERLAY": "1" if s.stats_overlay else "0",
+        "LARP_KBM_PC": "1" if s.mouse_keyboard else "0",
+        "LARP_MOUSE_SENS": f"{s.mouse_sens:g}",
+        "LARP_MOUSE_INVERT_Y": "1" if s.mouse_invert_y else "0",
+    }
+    if s.upscaler == "fsr":
+        env["UPSCALER"] = "fsr"
+        env["MODE"] = f"{dict(FSR_QUALITY).get(s.fsr_quality, 0.6667):g}"
+        env["FG"] = "2x" if s.frame_generation else "off"
+    else:
+        # The title's own upscaler (2/3 of the output, as on the console); larp has no frame generation without FSR.
+        env["UPSCALER"] = "off"
+        env["FG"] = "off"
+    if s.console == "series-s":
+        env["CONSOLE"] = "series-s"
+    return env
+
+
 def launch_env(s: Settings) -> dict[str, str]:
-    """The settings as play.sh's environment."""
+    """The settings as play.sh's environment (play-larp.sh's when larp is the runtime)."""
+    if s.runtime == "larp":
+        return larp_env(s)
     env: dict[str, str] = {
         "LOG": str(LOG_FILE),
         "XOUT": s.resolution,
@@ -206,8 +261,16 @@ def launch_env(s: Settings) -> dict[str, str]:
     return env
 
 
+def launch_script(s: Settings) -> Path:
+    return LARP_LAUNCH if s.runtime == "larp" else LAUNCH
+
+
+def log_file(s: Settings) -> Path:
+    return LARP_LOG if s.runtime == "larp" else LOG_FILE
+
+
 def game_pids() -> list[int]:
-    """The game's process: args with `victory.exe run`."""
+    """The game's process: args with `victory.exe run` (xmem) or `larp.exe run` (larp)."""
     out = []
     for proc in Path("/proc").iterdir():
         if not proc.name.isdigit():
@@ -217,21 +280,24 @@ def game_pids() -> list[int]:
             args = (proc / "cmdline").read_bytes().replace(b"\0", b" ")
         except OSError:
             continue
-        if b"victory.exe run" in args and comm != "bash":
+        if (b"victory.exe run" in args or b"larp.exe run" in args) and comm != "bash":
             out.append(int(proc.name))
     return out
 
 
-def last_fps() -> str | None:
+def last_fps(runtime: str = "xmem") -> str | None:
     """The newest frame-rate line of the game's log, in short."""
     try:
-        with open(LOG_FILE, "rb") as f:
+        with open(LARP_LOG if runtime == "larp" else LOG_FILE, "rb") as f:
             f.seek(0, os.SEEK_END)
             f.seek(max(0, f.tell() - 200_000))
             tail = f.read().decode(errors="replace")
     except OSError:
         return None
-    lines = re.findall(r"stats: frame fps=([\d.]+) frame_ms=([\d.]+).*? draws=([\d.]+)", tail)
+    if runtime == "larp":
+        lines = re.findall(r"larp_gpu::host: ([\d.]+) fps, ([\d.]+) ms/frame .*?, ([\d.]+) draws/frame", tail)
+    else:
+        lines = re.findall(r"stats: frame fps=([\d.]+) frame_ms=([\d.]+).*? draws=([\d.]+)", tail)
     if not lines:
         return None
     fps, ms, draws = lines[-1]
@@ -316,6 +382,8 @@ def system_info(game_dir: Path | None = None) -> list[tuple[str, str, bool]]:
     game = (game_dir or Settings.load().game_path()) / GAME_EXE_NAME
     rows.append(("Game files", str(game.parent) if game.exists() else f"missing in {game.parent}", game.exists()))
     rows.append(("Valhalla build", "found" if EXE.exists() else "missing (valhalla/build.sh)", EXE.exists()))
+    larp = LARP_EXE.exists() and LARP_LAUNCH.exists()
+    rows.append(("larp build", "found" if larp else "missing (valhalla/build.sh larp)", larp))
     fsr = (FIDELITYFX / "amd_fidelityfx_upscaler_dx12.dll").exists()
     rows.append(("AMD FidelityFX", "found" if fsr else "missing (FSR off)", fsr))
     rows.append(("Launch script", "found" if LAUNCH.exists() else "missing", LAUNCH.exists()))
@@ -664,6 +732,24 @@ def run_window() -> int:
             v.setContentsMargins(48, 20, 48, 40)
             v.setSpacing(10)
             v.addStretch(1)
+            runtimes = QHBoxLayout()
+            runtimes.setSpacing(0)
+            self.runtime_buttons = QButtonGroup(self)
+            for i, (key, name) in enumerate(RUNTIMES):
+                b = QPushButton(name.upper())
+                b.setObjectName("segfirst" if i == 0 else "seglast" if i == len(RUNTIMES) - 1 else "seg")
+                b.setCheckable(True)
+                b.setCursor(Qt.PointingHandCursor)
+                b.setProperty("runtime", key)
+                b.clicked.connect(lambda _=False, k=key: self.choose_runtime(k))
+                self.runtime_buttons.addButton(b)
+                runtimes.addWidget(b)
+            runtimes.addStretch(1)
+            v.addWidget(label("RUNTIME", "group"))
+            v.addLayout(runtimes)
+            self.runtime_note = label("", "rowdesc", True)
+            v.addWidget(self.runtime_note)
+            v.addSpacing(6)
             presets = QHBoxLayout()
             presets.setSpacing(0)
             self.preset_buttons = QButtonGroup(self)
@@ -683,7 +769,7 @@ def run_window() -> int:
             v.addSpacing(6)
             self.chips = QHBoxLayout()
             self.chips.setSpacing(8)
-            self.chip_labels = [label("", "chip") for _ in range(5)]
+            self.chip_labels = [label("", "chip") for _ in range(6)]
             for c in self.chip_labels:
                 self.chips.addWidget(c)
             self.chips.addStretch(1)
@@ -781,8 +867,9 @@ def run_window() -> int:
             self.pipeline_wait.setSuffix(" ms")
             rows = group(v, "While playing")
             self.stats_overlay = Toggle()
-            rows.add("Stats overlay", "Real and final fps and the frame's parts. F3 shows and hides it.",
-                     self.stats_overlay)
+            rows.add("Stats overlay", "Real and final fps and the frame's parts. F3 shows and hides it. "
+                     "With larp: larp's performance panel (fps, frame-time graph, 1% and 0.1% lows, card and memory), "
+                     "F9 shows and hides it.", self.stats_overlay)
             self.skip_intro = Toggle()
             rows.add("Skip the intro", "Presses Enter through the opening screens.", self.skip_intro)
             self.ui_scale = QDoubleSpinBox()
@@ -853,6 +940,10 @@ def run_window() -> int:
             rows.add("The game's log", str(LOG_FILE), b)
             b = QPushButton("Open")
             b.setObjectName("ghost")
+            b.clicked.connect(lambda: self.open_path(LARP_LOG))
+            rows.add("larp's log", str(LARP_LOG), b)
+            b = QPushButton("Open")
+            b.setObjectName("ghost")
             b.clicked.connect(lambda: self.open_path(CAPTURES))
             rows.add("Captures", str(CAPTURES), b)
             v.addSpacing(10)
@@ -907,6 +998,8 @@ def run_window() -> int:
             self.hw_log.setChecked(s.hw_log)
             for b in self.preset_buttons.buttons():
                 b.setChecked(b.property("preset") == s.preset)
+            for b in self.runtime_buttons.buttons():
+                b.setChecked(b.property("runtime") == s.runtime)
             self.refresh()
             self.loading = False
 
@@ -937,15 +1030,33 @@ def run_window() -> int:
 
         def refresh(self) -> None:
             s = self.s
-            fsr = self.upscaler.currentData() == "fsr" and (FIDELITYFX / "amd_fidelityfx_upscaler_dx12.dll").exists()
+            # larp loads FidelityFX through AMD's loader, from the same folder.
+            fsr = self.upscaler.currentData() == "fsr" and (FIDELITYFX / "amd_fidelityfx_upscaler_dx12.dll").exists() and (
+                s.runtime != "larp" or (FIDELITYFX / "amd_fidelityfx_loader_dx12.dll").exists())
             for w in (self.fsr4, self.frame_generation):
                 w.setEnabled(fsr)
-            self.hw_ray_tracing.setEnabled(self.ray_tracing.isChecked())
+            larp = s.runtime == "larp"
+            self.hw_ray_tracing.setEnabled(self.ray_tracing.isChecked() and not larp)
+            # What only Valhalla-xmem has (larp: ray tracing always on; its own menu, F10).
+            for w in (self.ray_tracing, self.ambient, self.ui_scale, self.f4_capture, self.skip_intro):
+                w.setEnabled(not larp)
             self.ambient_label.setText(f"{self.ambient.value() / 100:.2f}")
-            up = f"FSR 4 {s.fsr_quality}" if s.upscaler == "fsr" else f"GAME UPSCALER {s.fsr_quality}"
-            chips = [s.resolution, up.upper(),
-                     "FRAME GENERATION" if s.upscaler == "fsr" and s.frame_generation else "NO FRAME GENERATION",
-                     "SERIES S" if s.console == "series-s" else "SERIES X", s.frame_cap.upper()]
+            if larp:
+                up = f"FSR 4 {s.fsr_quality}" if s.upscaler == "fsr" else "GAME UPSCALER 2/3"
+                cap = "30 FPS" if s.frame_cap == "30 fps" else "60 FPS"
+                chips = ["LARP · RAY TRACING", larp_resolution(s.resolution), up.upper(),
+                         "FRAME GENERATION" if s.upscaler == "fsr" and s.frame_generation else "NO FRAME GENERATION",
+                         "SERIES S" if s.console == "series-s" else "SERIES X", cap]
+                self.runtime_note.setText(
+                    f"larp: ray tracing always on; its own save copy ({LARP / 'saves'}); in the game F10 opens "
+                    "larp's picture menu, F9 the performance panel. About 40 s in the start menu while it builds its "
+                    "pipelines. 1440p FSR Quality: ~27 ms a frame (~37 fps, ~75 shown with frame generation).")
+            else:
+                up = f"FSR 4 {s.fsr_quality}" if s.upscaler == "fsr" else f"GAME UPSCALER {s.fsr_quality}"
+                chips = ["VALHALLA-XMEM" + (" · RAY TRACING" if s.ray_tracing else ""), s.resolution, up.upper(),
+                         "FRAME GENERATION" if s.upscaler == "fsr" and s.frame_generation else "NO FRAME GENERATION",
+                         "SERIES S" if s.console == "series-s" else "SERIES X", s.frame_cap.upper()]
+                self.runtime_note.setText(f"Valhalla-xmem: your saves in {SAVES_DIR}.")
             for c, text in zip(self.chip_labels, chips):
                 c.setText(text)
             rows = system_info()
@@ -974,6 +1085,16 @@ def run_window() -> int:
             self.s.save()
             self.tick()
 
+        def choose_runtime(self, key: str) -> None:
+            if game_pids():
+                QMessageBox.information(self, "Valhalla", "Stop the game first.")
+                self.show_settings()
+                return
+            self.s.runtime = key
+            self.s.save()
+            self.show_settings()
+            self.tick()
+
         def choose_preset(self, name: str) -> None:
             apply_preset(self.s, name)
             self.show_settings()
@@ -985,8 +1106,9 @@ def run_window() -> int:
             if game_pids():
                 QMessageBox.information(self, "Valhalla", "The game is running already.")
                 return
-            missing = [what for what, _, ok in system_info() if not ok and what in
-                       ("Wine", "xmem driver", "Game files", "Valhalla build", "Launch script", "Data folder")]
+            needed = (("Wine", "Game files", "larp build") if self.s.runtime == "larp" else
+                      ("Wine", "xmem driver", "Game files", "Valhalla build", "Launch script", "Data folder"))
+            missing = [what for what, _, ok in system_info() if not ok and what in needed]
             if missing:
                 QMessageBox.warning(self, "Valhalla", "Missing: " + ", ".join(missing))
                 return
@@ -995,7 +1117,7 @@ def run_window() -> int:
             # The first start on a PC: the shaders are translated and the
             # pipelines built first (else the world is black while they are
             # made in play), then the game starts by itself.
-            if not shaders_prepared():
+            if self.s.runtime != "larp" and not shaders_prepared():
                 self.play_after_prepare = True
                 self.status.setText("First start: preparing the shaders (a few minutes, once)…")
                 self.go(4)
@@ -1004,9 +1126,13 @@ def run_window() -> int:
                 return
             env = dict(os.environ)
             env.update(launch_env(self.s))
-            make_data_dirs()
-            (BASE / "logs").mkdir(exist_ok=True)
-            self.game = subprocess.Popen(["bash", str(LAUNCH)], cwd=REPO, env=env,
+            if self.s.runtime == "larp":
+                # larp plays its own save copy: never Valhalla-xmem's.
+                env.pop("SAVES", None)
+            else:
+                make_data_dirs()
+            (BASE / "logs").mkdir(parents=True, exist_ok=True)
+            self.game = subprocess.Popen(["bash", str(launch_script(self.s))], cwd=REPO, env=env,
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                          start_new_session=True)
             self.started_at = time.time()
@@ -1026,7 +1152,7 @@ def run_window() -> int:
             self.stop_button.setEnabled(running)
             if running:
                 secs = int(time.time() - self.started_at) if self.started_at else 0
-                fps = last_fps() if secs > 5 or not self.started_at else None
+                fps = last_fps(self.s.runtime) if secs > 5 or not self.started_at else None
                 text = "Running" + (f"  ·  {secs // 60}:{secs % 60:02d}" if self.started_at else "")
                 if fps:
                     text += f"  ·  {fps}"
@@ -1155,6 +1281,29 @@ def selftest() -> int:
     if (REPO / "crates").exists():
         unread = sorted(n for n in names if n not in text)
         assert not unread, f"set by the launcher, read nowhere: {unread}"
+    # larp: the same settings as play-larp.sh's environment; never Valhalla-xmem's saves.
+    lh = launch_env(apply_preset(Settings(runtime="larp"), "High"))
+    assert lh["XOUT"] == "2560x1440" and lh["UPSCALER"] == "fsr" and lh["MODE"] == "0.6667" and lh["FG"] == "off", lh
+    assert lh["LARP_FRAME_RATE"] == "60" and lh["LARP_PERF_OVERLAY"] == "1" and lh["LARP_KBM_PC"] == "1", lh
+    assert "SAVES" not in lh and lh["LOG"] == str(LARP_LOG), lh
+    assert launch_env(Settings(runtime="larp", frame_generation=True))["FG"] == "2x"
+    assert launch_env(Settings(runtime="larp", stats_overlay=False))["LARP_PERF_OVERLAY"] == "0"
+    lg = launch_env(Settings(runtime="larp", upscaler="game", frame_generation=True, fsr_quality="Native AA"))
+    assert lg["UPSCALER"] == "off" and lg["FG"] == "off" and "MODE" not in lg, lg
+    assert launch_env(Settings(runtime="larp", fsr_quality="Native AA"))["MODE"] == "1"
+    assert larp_resolution("1600x900") == "1664x936" and larp_resolution("3840x2160") == "3840x2160"
+    assert launch_env(Settings(runtime="larp", frame_cap="Unlimited"))["LARP_FRAME_RATE"] == "60"
+    assert launch_env(Settings(runtime="larp", frame_cap="30 fps"))["LARP_FRAME_RATE"] == "30"
+    assert launch_env(Settings(runtime="larp", console="series-s"))["CONSOLE"] == "series-s"
+    assert launch_script(Settings(runtime="larp")) == LARP_LAUNCH and launch_script(Settings()) == LAUNCH
+    assert Settings().runtime == "xmem"
+    # Every variable set for larp is read: by play-larp.sh or larp's sources.
+    every_larp = larp_env(Settings(runtime="larp", console="series-s", frame_generation=True))
+    larp_sources = [LARP_LAUNCH] + list((LARP_SRC / "crates").rglob("*.rs")) + list((LARP_SRC / "apps").rglob("*.rs"))
+    larp_text = "\n".join(p.read_text(errors="replace") for p in larp_sources if p.exists())
+    if LARP_LAUNCH.exists() and (LARP_SRC / "crates").exists():
+        unread = sorted(n for n in every_larp if n not in larp_text)
+        assert not unread, f"set for larp, read nowhere: {unread}"
     print("selftest ok")
     return 0
 
@@ -1166,6 +1315,6 @@ if __name__ == "__main__":
         settings = Settings.load()
         for k, v in sorted(launch_env(settings).items()):
             print(f"{k}={v}")
-        print(f"bash {LAUNCH}")
+        print(f"bash {launch_script(settings)}")
         sys.exit(0)
     sys.exit(run_window())
