@@ -393,12 +393,6 @@ pub(crate) fn neutral_all_kinds() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_NEUTRAL_ALL_KINDS").is_none_or(|v| v != "0"))
 }
 
-/// The 1x1 gray (0x80 in every channel) 2D texture, in the place of one
-/// that is not there yet.
-fn neutral() -> Option<&'static ID3D12Resource> {
-    neutral_of(Neutral::Flat)
-}
-
 /// The gray stand-in texture of `kind`, made once.
 fn neutral_of(kind: Neutral) -> Option<&'static ID3D12Resource> {
     static NEUTRALS: [std::sync::OnceLock<Option<ID3D12Resource>>; 4] =
