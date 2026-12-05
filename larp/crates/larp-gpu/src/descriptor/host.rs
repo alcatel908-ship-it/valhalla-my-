@@ -236,11 +236,23 @@ pub(crate) fn probe_view_limit() {
             };
             made.is_ok()
         };
-        let views = if fits(UNCAPPED_VIEWS) {
+        // (larp-linux) `LARP_PORTABLE_VIEWS=1`: [`PORTABLE_VIEWS`] on every
+        // host. The replacement shaders made from translations
+        // (`shaders/replace`, "From a translation") carry the clamps of the
+        // host they were made on, a 1,000,000-view heap: the null slot
+        // 999,999 and the title's slots' end 606,783. On a host that takes
+        // more (AMD under vkd3d-proton: 2,097,152) they read other slots than
+        // the layer binds, and the world's lighting came out black (larp-linux
+        // runs l014, l015).
+        let portable = std::env::var_os("LARP_PORTABLE_VIEWS").is_some_and(|v| v == "1");
+        let views = if !portable && fits(UNCAPPED_VIEWS) {
             UNCAPPED_VIEWS
         } else {
             PORTABLE_VIEWS
         };
+        if portable {
+            tracing::info!("host view heaps: LARP_PORTABLE_VIEWS=1, the portable size on every host");
+        }
         tracing::info!(
             views,
             "host view heaps: hold {views} views, view indices are clamped to the null slot at the end from the first \
