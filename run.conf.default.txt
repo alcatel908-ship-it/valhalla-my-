@@ -212,5 +212,9 @@ VICTORY_TEXTURE_HOT=
 # choices: 32|64|120
 VICTORY_TEXTURE_AUDIT_FRAMES=
 
+# 0: texture refreshes read title memory without the lock against remapping.
+# choices: 0
+VICTORY_READ_LOCK=
+
 # No sound.
 MUTE=
