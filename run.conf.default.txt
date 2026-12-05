@@ -192,5 +192,13 @@ VICTORY_STALE_TEXTURES=
 # choices: 0
 VICTORY_BAKE_SETTLE=
 
+# 0: a texture streamed out for a while reads black (not gray) and waits its turn when it comes back.
+# choices: 0
+VICTORY_GONE_NEUTRAL=
+
+# Milliseconds a texture's memory may be away before its slot is given up (3000).
+# choices: 1000|3000|10000
+VICTORY_TEXTURE_AWAY_MS=
+
 # No sound.
 MUTE=
